@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+APP_VERSION = (PROJECT_ROOT / "VERSION").read_text(encoding="utf-8").strip()
 DATA_DIR = Path(os.environ.get("SSS_DATA_DIR", PROJECT_ROOT / "data" / "raw"))
 UPLOAD_DIR = Path(os.environ.get("SSS_UPLOAD_DIR", PROJECT_ROOT / "data" / "uploads"))
 OUTPUT_DIR = Path(os.environ.get("SSS_OUTPUT_DIR", PROJECT_ROOT / "output"))

@@ -9,7 +9,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-from ..config import ALIGN_MODES, GROUP_COLORS, SMOOTHER_LABELS
+from ..config import APP_VERSION, ALIGN_MODES, GROUP_COLORS, SMOOTHER_LABELS
 
 PARAM_LABELS: Dict[str, str] = {
     "align_mode": "时间对齐模式",
@@ -397,6 +397,7 @@ def export_dataset(result: Dict[str, Any], out_dir: str | Path, formats: Iterabl
         mf = metrics_frame(results)
         gf = group_frame_long(result)
         info_rows = [
+            ("软件版本", APP_VERSION),
             ("数据目录", ds.get("root")),
             ("生成时间", datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
             ("样品数量", len(results)),
@@ -463,7 +464,7 @@ def export_dataset(result: Dict[str, Any], out_dir: str | Path, formats: Iterabl
 
         jp = out / "analysis_result.json"
         with open(jp, "w", encoding="utf-8") as fh:
-            json.dump(json_safe(result), fh, ensure_ascii=False, indent=1, allow_nan=False)
+            json.dump(json_safe({**result, "version": APP_VERSION}), fh, ensure_ascii=False, indent=1, allow_nan=False)
         files.append({"name": jp.name, "path": str(jp), "kind": "json"})
 
     return {"dir": str(out), "files": files, "generated_at": datetime.now().isoformat(timespec="seconds")}

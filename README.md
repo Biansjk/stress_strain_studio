@@ -1,5 +1,7 @@
 # Stress–Strain Studio · 应力–应变曲线工作台
 
+当前应用版本见 [VERSION](VERSION)，历次变化见 [更新日志](CHANGELOG.md)。从 [Releases](https://github.com/Biansjk/stress_strain_studio/releases) 下载带标签的源码。
+
 对齐分别采集的准静态压缩应力和光学引伸计应变数据，支持多标距融合、滤波、曲线拟合、力学指标提取与导出。
 
 ## 本地运行

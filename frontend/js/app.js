@@ -1938,6 +1938,7 @@
     bindEvents();
     try {
       state.config = await api('/api/config');
+      document.getElementById('appVersion').textContent = 'v' + state.config.version;
       buildSelects();
       state.params = Object.assign({}, state.config.default_params);
       loadParamSettings();

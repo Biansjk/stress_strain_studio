@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .config import (
+    APP_VERSION,
     ALIGN_MODES,
     DATA_DIR,
     DEFAULT_GROUPS,
@@ -29,7 +30,7 @@ from .engine.export import PARAM_LABELS, export_dataset
 from .engine.jsonutil import json_safe
 from .engine.pipeline import analyze_dataset, clear_cache, list_dataset
 
-APP_VERSION = "2.0.0"
+
 UPLOAD_STRESS = UPLOAD_DIR / "应力数据"
 UPLOAD_STRAIN = UPLOAD_DIR / "应变数据"
 for _d in (DATA_DIR, UPLOAD_DIR, UPLOAD_STRESS, UPLOAD_STRAIN, OUTPUT_DIR):
