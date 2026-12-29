@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>应力–应变曲线工作站 · Stress–Strain Studio</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">ε</div>
+      <div class="brand-text">
+        <h1>应力–应变曲线工作站</h1>
+        <p>Stress–Strain Studio <span class="dot-sep">·</span> 准静态压缩数据耦合 / 对齐 / 滤波</p>
+      </div>
+    </div>
+    <div class="topbar-center">
+      <span class="status-dot" id="topStatusDot"></span>
+      <span id="topStatusText">正在加载…</span>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn ghost" id="btnHelp" type="button">使用说明</button>
+      <button class="btn ghost" id="btnUploadOpen" type="button">导入数据</button>
+      <button class="btn primary" id="btnExportOpen" type="button">
+        <span>导出结果</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <section class="side-block">
+        <div class="side-head"><span>数据源</span></div>
+        <div class="segmented" id="sourceSwitch">
+          <button type="button" data-source="raw" class="active">本地目录</button>
+          <button type="button" data-source="uploads">上传数据</button>
+        </div>
+        <div class="dataset-info" id="datasetInfo"></div>
+      </section>
+
+      <section class="side-block">
+        <div class="side-head"><span>样品</span><span class="count-pill" id="sampleCount">0</span></div>
+        <div class="sample-tools">
+          <button type="button" class="link-btn" id="btnSelectAll">全选</button>
+          <button type="button" class="link-btn" id="btnSelectNone">全不选</button>
+          <span class="hint">勾选项用于对比</span>
+        </div>
+        <div id="sampleList" class="sample-list"></div>
+      </section>
+
+      <section class="side-block">
+        <div class="side-head"><span>样品尺寸（长 × 宽）</span><span class="count-pill" id="dimensionCount">0</span></div>
+        <p class="param-autosave-hint">应力 = 载荷 ÷ (长 × 宽)。输入每个样品的实测尺寸后自动保存并重算；留空则回退到载荷文件中的尺寸（若有）。</p>
+        <div class="dim-head"><span>样品</span><span>长 (mm)</span><span>宽 (mm)</span><span>面积 (mm²)</span></div>
+        <div class="dim-list" id="dimensionList"></div>
+      </section>
+
+      <section class="side-block">
+        <div class="side-head"><span>处理参数</span><button type="button" class="link-btn" id="btnResetParams">恢复默认</button></div>
+        <p class="param-autosave-hint">参数与图表显示设置会自动保存到本浏览器，刷新页面后恢复；点“恢复默认”可重置处理参数。</p>
+        <form id="paramForm" autocomplete="off" onsubmit="return false;">
+          <details class="param-group" open>
+            <summary>时间对齐</summary>
+            <div class="param-body">
+              <p class="field-hint">对齐模式、附加时间偏移和两个起点覆盖只保存到当前样品；切换样品会显示该样品自己的设置。</p>
+              <label class="field"><span>对齐模式</span>
+                <select data-param="align_mode" id="alignMode"></select>
+              </label>
+              <p class="field-hint" id="alignHint"></p>
+              <div class="field-row">
+                <label class="field"><span>附加时间偏移 (s)</span><input type="number" data-param="time_offset_s" step="0.1"></label>
+                <label class="field"><span>多标距融合</span>
+                  <select data-param="fusion">
+                    <option value="median">中位数（稳健）</option>
+                    <option value="mean">平均值</option>
+                  </select>
+                </label>
+              </div>
+              <div class="field-row">
+                <label class="field"><span>应变起点覆盖 (s，空=自动)</span><input type="number" data-param="strain_start_override_s" step="0.1" placeholder="自动检测"></label>
+                <label class="field"><span>应力载荷起点覆盖 (s，空=自动)</span><input type="number" data-param="stress_start_override_s" step="0.1" placeholder="自动检测"></label>
+              </div>
+              <p class="field-hint">应变起点用应变文件自己的时间轴；应力载荷起点用应力文件时间轴。两个都填写并选择“载荷起点对齐”，即可分别设定两通道起点并使它们重合；自动模式下应力起点覆盖只影响起点差提示，应变起点覆盖仍参与映射。</p>
+              <button type="button" class="link-btn" id="btnClearAlign" title="删除当前样品独立的对齐模式/偏移/起点覆盖，恢复使用默认对齐">清除当前样品对齐设置</button>
+              <label class="switch-row"><input type="checkbox" data-param="zero_baseline"><span>扣除加载前应变基线（零点校正）</span></label>
+            </div>
+          </details>
+
+          <details class="param-group" open>
+            <summary>抖动滤除与平滑</summary>
+            <div class="param-body">
+              <label class="switch-row"><input type="checkbox" data-param="hampel_enabled"><span>Hampel 去毛刺（尖峰剔除）</span></label>
+              <div class="field-row" data-show-when="hampel_enabled:true">
+                <label class="field"><span>窗口 (s)</span><input type="number" data-param="hampel_window_s" step="0.1" min="0.1"></label>
+                <label class="field"><span>阈值 (σ)</span><input type="number" data-param="hampel_sigma" step="0.5" min="1"></label>
+              </div>
+
+              <div class="param-subtitle"><span class="dot blue"></span>应变通道</div>
+              <label class="field"><span>平滑方法</span><select data-param="strain_smoother" id="strainSmoother"></select></label>
+              <div class="field-row" data-show-when="strain_smoother:savgol,moving,gaussian">
+                <label class="field"><span>窗口长度 (s)</span><input type="number" data-param="strain_window_s" step="0.1" min="0.2"></label>
+                <label class="field" data-show-when="strain_smoother:savgol"><span>多项式阶数</span><input type="number" data-param="strain_polyorder" step="1" min="1" max="7"></label>
+              </div>
+              <div class="field-row" data-show-when="strain_smoother:butter">
+                <label class="field"><span>截止频率 (Hz)</span><input type="number" data-param="strain_cutoff_hz" step="0.1" min="0.05"></label>
+                <label class="field"><span>滤波器阶数</span><input type="number" data-param="strain_order" step="1" min="1" max="6"></label>
+              </div>
+              <div class="field-row" data-show-when="strain_smoother:whittaker">
+                <label class="field"><span>平滑强度 λ</span><input type="number" data-param="strain_lambda" step="1000" min="1"></label>
+              </div>
+              <p class="field-hint" data-show-when="strain_smoother:none">仅执行去毛刺与多标距融合，不平滑。</p>
+
+              <div class="param-subtitle"><span class="dot blue"></span>全程强化（自适应）</div>
+              <label class="switch-row"><input type="checkbox" data-param="adaptive_enhance"><span>全程自适应强化平滑（Whittaker，逐样品自动选强度）</span></label>
+              <div class="field-row" data-show-when="adaptive_enhance:true">
+                <label class="field"><span>目标残余起伏 RMS (%)</span><input type="number" data-param="adaptive_enhance_target_pct" step="0.0002" min="0.0005" max="0.05"></label>
+                <label class="field"><span>最大平滑强度 λ</span><input type="number" data-param="adaptive_enhance_max_lambda" step="100000" min="1000"></label>
+              </div>
+              <p class="field-hint" data-show-when="adaptive_enhance:true">全程抑制 0.05–0.8 Hz 秒级起伏：每条曲线自动选取最小的 Whittaker λ，使残余起伏 ≤ 目标值（默认 0.0022%、上限 3e6）。强度按样品记录在日志中，不改变应力与峰值。</p>
+
+              <div class="param-subtitle"><span class="dot red"></span>应力通道</div>
+              <label class="field"><span>平滑方法</span><select data-param="stress_smoother" id="stressSmoother"></select></label>
+              <div class="field-row" data-show-when="stress_smoother:savgol,moving,gaussian">
+                <label class="field"><span>窗口长度 (s)</span><input type="number" data-param="stress_window_s" step="0.1" min="0.2"></label>
+                <label class="field" data-show-when="stress_smoother:savgol"><span>多项式阶数</span><input type="number" data-param="stress_polyorder" step="1" min="1" max="7"></label>
+              </div>
+              <div class="field-row" data-show-when="stress_smoother:butter">
+                <label class="field"><span>截止频率 (Hz)</span><input type="number" data-param="stress_cutoff_hz" step="0.1" min="0.05"></label>
+                <label class="field"><span>滤波器阶数</span><input type="number" data-param="stress_order" step="1" min="1" max="6"></label>
+              </div>
+              <div class="field-row" data-show-when="stress_smoother:whittaker">
+                <label class="field"><span>平滑强度 λ</span><input type="number" data-param="stress_lambda" step="1000" min="1"></label>
+              </div>
+            </div>
+          </details>
+
+          <details class="param-group">
+            <summary>力学指标</summary>
+            <div class="param-body">
+              <label class="field"><span>弹性模量拟合</span>
+                <select data-param="modulus_mode">
+                  <option value="auto">自动识别线性段</option>
+                  <option value="manual">手动指定应变区间</option>
+                </select>
+              </label>
+              <div class="field-row" data-show-when="modulus_mode:auto">
+                <label class="field"><span>滑窗宽度 (%)</span><input type="number" data-param="modulus_window_pct" step="0.05" min="0.1"></label>
+                <label class="field"><span>搜索下限 (%)</span><input type="number" data-param="modulus_auto_min_pct" step="0.05" min="0"></label>
+              </div>
+              <div class="field-row" data-show-when="modulus_mode:auto">
+                <label class="field"><span>搜索上限 (%)</span><input type="number" data-param="modulus_auto_max_pct" step="0.1" min="0.2"></label>
+              </div>
+              <div class="field-row" data-show-when="modulus_mode:manual">
+                <label class="field"><span>应变起点 (%)</span><input type="number" data-param="modulus_strain_min_pct" step="0.05" min="0"></label>
+                <label class="field"><span>应变终点 (%)</span><input type="number" data-param="modulus_strain_max_pct" step="0.05" min="0.1"></label>
+              </div>
+              <div class="field-row" data-show-when="modulus_mode:manual">
+                <label class="field"><span>应力起点 (MPa，可空)</span><input type="number" data-param="modulus_stress_min_mpa" step="1" min="0" placeholder="不限"></label>
+                <label class="field"><span>应力终点 (MPa，可空)</span><input type="number" data-param="modulus_stress_max_mpa" step="1" min="0" placeholder="不限"></label>
+              </div>
+              <p class="field-hint">提示：主图“框选弹性区间 → 刷新拟合”会同时采用横向应变和纵向应力范围，只用矩形框内的数据点拟合，且只覆盖当前样品；其他样品仍使用此处的自动/手动设置。可用“清除本品框选”恢复。</p>
+              <div class="field-row">
+                <label class="field"><span>屈服偏移 (%)</span><input type="number" data-param="yield_offset_pct" step="0.05" min="0.01" max="2"></label>
+              </div>
+              <label class="switch-row"><input type="checkbox" data-param="toe_correction"><span>Toe 零点修正（平移应变轴使弹性段过原点）</span></label>
+            </div>
+          </details>
+        </form>
+      </section>
+    </aside>
+
+    <main class="main">
+      <section class="kpi-row" id="kpiRow"></section>
+
+      <section class="card main-card">
+        <div class="card-head">
+          <div class="tabs" id="viewTabs">
+            <button type="button" data-view="single" class="tab active">单样品分析</button>
+            <button type="button" data-view="compare" class="tab">多样品对比</button>
+            <button type="button" data-view="process" class="tab">过程诊断</button>
+            <button type="button" data-view="stats" class="tab">分组统计</button>
+          </div>
+          <div class="card-meta" id="viewMeta"></div>
+        </div>
+
+        <div class="view" id="view-single">
+          <div class="single-grid">
+            <div class="chart-col">
+              <div class="chart-toolbar" id="singleToolbar">
+                <label class="chip"><input type="checkbox" data-opt="showRaw"><span>原始数据</span></label>
+                <label class="chip"><input type="checkbox" data-opt="showGauges" checked><span>虚拟引伸计</span></label>
+                <label class="chip"><input type="checkbox" data-opt="showMarkers" checked><span>特征点</span></label>
+                <label class="chip"><input type="checkbox" data-opt="showElastic"><span>弹性拟合线</span></label>
+                <label class="chip"><input type="checkbox" data-opt="trueCurve"><span>真应力–真应变</span></label>
+                <button type="button" class="chip-btn" id="btnSelectElastic" title="在应力–应变图上拖拽矩形，只选取框内（应变+应力同时满足）的数据点拟合当前样品的弹性线">框选弹性区间</button>
+                <button type="button" class="chip-btn accent" id="btnRefreshFit" title="按框选区间重新拟合当前样品的弹性线并计算 Rp0.2（不影响其他样品）" disabled>刷新拟合</button>
+                <button type="button" class="chip-btn" id="btnClearElastic" title="清除当前样品的框选区间，恢复使用左侧全局拟合设置" disabled>清除本品框选</button>
+                <button type="button" class="chip-btn axis-toggle" id="btnAxisPanel" title="设置坐标轴范围，并可一键应用到其他样品">坐标轴范围</button>
+              </div>
+              <div class="axis-panel hidden" id="axisPanel">
+                <div class="axis-panel-head">
+                  <div class="axis-panel-title"><strong>坐标轴范围</strong><span>留空 = 自动范围；可一键同步到其他样品</span></div>
+                  <div class="axis-actions">
+                    <button class="btn mini primary" type="button" id="btnAxisApplyAll" title="把当前样品的横纵坐标范围复制到所有样品">应用到其他样品</button>
+                    <button class="btn mini ghost" type="button" id="btnAxisReset" title="清除当前样品的坐标范围设置">自动范围</button>
+                    <button class="icon-btn" type="button" id="btnAxisClose" title="收起">×</button>
+                  </div>
+                </div>
+                <div class="axis-grid">
+                  <div class="axis-group">
+                    <div class="axis-group-title"><span class="dot blue"></span>应力–应变主图</div>
+                    <div class="axis-fields">
+                      <label>X 最小 (%)<input class="axis-input" id="axis_xMin" type="number" step="any" placeholder="自动"></label>
+                      <label>X 最大 (%)<input class="axis-input" id="axis_xMax" type="number" step="any" placeholder="自动"></label>
+                      <label>Y 最小 (MPa)<input class="axis-input" id="axis_yMin" type="number" step="any" placeholder="自动"></label>
+                      <label>Y 最大 (MPa)<input class="axis-input" id="axis_yMax" type="number" step="any" placeholder="自动"></label>
+                    </div>
+                  </div>
+                  <div class="axis-group">
+                    <div class="axis-group-title"><span class="dot red"></span>应变–时间图</div>
+                    <div class="axis-fields">
+                      <label>X 最小 (s)<input class="axis-input" id="axis_tMin" type="number" step="any" placeholder="自动"></label>
+                      <label>X 最大 (s)<input class="axis-input" id="axis_tMax" type="number" step="any" placeholder="自动"></label>
+                      <label>Y 最小 (%)<input class="axis-input" id="axis_eMin" type="number" step="any" placeholder="自动"></label>
+                      <label>Y 最大 (%)<input class="axis-input" id="axis_eMax" type="number" step="any" placeholder="自动"></label>
+                    </div>
+                  </div>
+                </div>
+                <div class="axis-panel-foot" id="axisPanelMsg"></div>
+              </div>
+              <div class="chart-wrap">
+                <div id="chartSingle" class="chart chart-single"></div>
+                <div id="singleSelectLayer" class="chart-select-layer hidden">
+                  <div id="singleSelectRect" class="chart-select-rect"></div>
+                  <div id="singleSelectHint" class="chart-select-hint">在坐标网格内按住鼠标左键拖动，框选弹性段应变范围（只取横向范围）</div>
+                </div>
+              </div>
+
+              <div class="sub-chart-head">
+                <div class="sub-chart-title"><span class="dot red"></span>应变–时间曲线 · 平滑效果 <span class="sub-chart-cur" id="strainSmoothLabel"></span></div>
+                <div class="chart-toolbar compact" id="strainSmoothToolbar">
+                  <label class="chip"><input type="checkbox" data-opt="showRaw" checked><span>原始应变</span></label>
+                  <label class="chip"><input type="checkbox" data-opt="showGauges" checked><span>虚拟引伸计</span></label>
+                  <label class="chip"><input type="checkbox" data-opt="showResidual"><span>残差</span></label>
+                </div>
+              </div>
+              <div id="chartStrain" class="chart chart-strain"></div>
+              <div class="sub-chart-note" id="strainSmoothNote"></div>
+
+              <div class="sub-chart-head">
+                <div class="sub-chart-title"><span class="dot blue"></span>起始点匹配 · 应力/应变对时 <span class="sub-chart-cur" id="startMatchLabel"></span></div>
+              </div>
+              <div id="chartStartMatch" class="chart chart-startmatch"></div>
+              <div class="sub-chart-note" id="startMatchNote"></div>
+            </div>
+            <aside class="info-panel" id="singleInfo"></aside>
+          </div>
+        </div>
+
+        <div class="view hidden" id="view-compare">
+          <div class="chart-toolbar" id="compareToolbar">
+            <label class="chip"><input type="checkbox" data-opt="showMarkers" checked><span>Rp0.2 特征点</span></label>
+            <label class="chip"><input type="checkbox" data-opt="trueCurve"><span>真应力–真应变</span></label>
+            <span class="toolbar-note" id="compareNote"></span>
+          </div>
+          <div id="chartCompare" class="chart chart-compare"></div>
+        </div>
+
+        <div class="view hidden" id="view-process">
+          <div class="chart-toolbar">
+            <span class="toolbar-note">将应力与应变映射到同一时间轴，检查对齐与滤波效果</span>
+          </div>
+          <div id="chartProcess" class="chart chart-process"></div>
+          <div class="sub-caption">滤波残差（原始 − 平滑）</div>
+          <div id="chartResidual" class="chart chart-residual"></div>
+          <div class="log-panel" id="processLog"></div>
+        </div>
+
+        <div class="view hidden" id="view-stats">
+          <div class="chart-toolbar" id="statsToolbar"></div>
+          <div id="chartStats" class="chart chart-stats"></div>
+          <div class="sub-caption">分组指标明细（均值 ± 标准差）</div>
+          <div class="table-wrap" id="statsTable"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+  <div id="loadingOverlay" class="loading-overlay hidden"><div class="spinner"></div><span>正在处理数据…</span></div>
+
+  <!-- 导出弹窗 -->
+  <div class="modal" id="exportModal" aria-hidden="true">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <div><h3>导出结果</h3><p class="modal-sub" id="exportSub"></p></div>
+        <button class="icon-btn" type="button" data-close="exportModal">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="export-formats" id="exportFormats">
+          <label class="fmt-card"><input type="checkbox" value="xlsx" checked><div><strong>Excel 汇总工作簿</strong><span>指标汇总、分组统计、处理参数、日志与每样品曲线数据</span></div></label>
+          <label class="fmt-card"><input type="checkbox" value="csv" checked><div><strong>每样品 CSV 曲线</strong><span>可直接用于 Origin / Python 的应力–应变数据表</span></div></label>
+          <label class="fmt-card"><input type="checkbox" value="figures" checked><div><strong>高清图表 PNG</strong><span>全部曲线、分组均值带、分组性能对比、对齐诊断图</span></div></label>
+          <label class="fmt-card"><input type="checkbox" value="json"><div><strong>完整分析 JSON</strong><span>包含全部曲线数组、参数与质量信息，便于二次开发</span></div></label>
+        </div>
+        <div class="export-actions">
+          <button class="btn primary" type="button" id="btnDoExport">生成导出文件</button>
+          <span class="field-hint" id="exportHint"></span>
+        </div>
+        <div class="export-result" id="exportResult"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 导入弹窗 -->
+  <div class="modal" id="uploadModal" aria-hidden="true">
+    <div class="modal-panel">
+      <div class="modal-head">
+        <div><h3>导入数据</h3><p class="modal-sub">上传的数据会替换“上传数据”数据源，不会改动本地目录。</p></div>
+        <button class="icon-btn" type="button" data-close="uploadModal">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="upload-grid">
+          <div class="upload-box" data-kind="stress">
+            <div class="upload-title"><span class="dot red"></span>应力数据</div>
+            <p>试验机导出的 CSV / Excel（可含多个样品数据块）；也支持两列“时间–应力”表。</p>
+            <input type="file" id="stressFiles" multiple accept=".csv,.xlsx,.xlsm,.xls,.txt">
+            <div class="file-chips" id="stressUploadList"></div>
+          </div>
+          <div class="upload-box" data-kind="strain">
+            <div class="upload-title"><span class="dot blue"></span>应变数据</div>
+            <p>每个样品一个 Excel（如 <code>S01.xlsx</code>），工作表名作为标距名称。</p>
+            <input type="file" id="strainFiles" multiple accept=".xlsx,.xlsm,.xls,.csv">
+            <div class="file-chips" id="strainUploadList"></div>
+          </div>
+        </div>
+        <div class="upload-current" id="uploadCurrent"></div>
+        <div class="modal-actions">
+          <button class="btn ghost" type="button" id="btnClearUploads">清空上传数据</button>
+          <button class="btn primary" type="button" id="btnDoUpload">上传并分析</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 帮助弹窗 -->
+  <div class="modal" id="helpModal" aria-hidden="true">
+    <div class="modal-panel modal-wide">
+      <div class="modal-head">
+        <div><h3>使用说明与算法要点</h3><p class="modal-sub">一分钟了解数据处理流程</p></div>
+        <button class="icon-btn" type="button" data-close="helpModal">×</button>
+      </div>
+      <div class="modal-body help-body">
+        <div class="help-grid">
+          <div class="help-item"><div class="help-num">1</div><h4>数据读取</h4><p>自动识别试验机 CSV 中的多个样品数据块、截面尺寸表与最大应力汇总；应变 Excel 按工作表读取多个标距。损坏/截断的工作表会尽量读取并标记，不会中断整个数据集。</p></div>
+          <div class="help-item"><div class="help-num">2</div><h2>高分辨率时间轴</h2><p>试验机时间列常被量化（如 0.01 min = 0.6 s）而实际按 10 Hz 记录。程序检测到量化后会按行采样序号重建均匀时间轴，消除 0.6 s 的时间台阶。</p></div>
+          <div class="help-item"><div class="help-num">3</div><h4>自动对齐</h4><p>对应变曲线自动检测<b>起载点</b>（相对加载前基线的持续偏离）与<b>失稳点</b>（跟踪跳变 / 反向 / 饱和），另有<b>导数辅助起点</b>供参考。还会检测应力通道的<b>载荷上升起点</b>（预加载之后），因此可在参数中切换自动仿射、终点锚定、起点锚定、<b>载荷起点对齐</b>或手动偏移；单样品页新增“起始点匹配”图，可对照起点标记与应力–应变曲线手动微调；也可以在“时间对齐”中分别填写“应变起点覆盖 (s)”和“应力载荷起点覆盖 (s)”（用“载荷起点对齐”模式让两者共同生效，留空恢复自动检测）。对齐模式、偏移和起点覆盖均按样品独立保存，修改只影响当前样品。</p></div>
+          <div class="help-item"><div class="help-num">4</div><h4>多标距融合与滤波</h4><p>各标距独立去毛刺（Hampel 中位数/MAD）后按中位数或均值融合；平滑提供 Savitzky–Golay、Butterworth 零相位低通、滑动平均、高斯与 Whittaker 惩罚平滑，均为零相位，不平移特征点。默认还会按每条曲线自动选择 Whittaker 强度做全程自适应强化，压掉 0.05–0.8 Hz 秒级起伏（可在参数面板调整目标或关闭）。</p></div>
+          <div class="help-item"><div class="help-num">5</div><h4>指标提取</h4><p>弹性模量支持自动滑窗（R² 达标窗口中取最大斜率）与手动区间拟合；可在主图点“框选弹性区间”后拖拽矩形，程序只使用矩形内（应变和应力同时满足）的数据点，对当前样品重新拟合弹性线并用 0.2% 偏移法求 Rp0.2（弹性线零应变截距参与），其他样品不受影响；“清除本品框选”可恢复。手动模式也可直接填写应变与应力范围。同时给出峰值应力/应变、终止点及真应力/真应变。</p></div>
+          <div class="help-item"><div class="help-num">6</div><h4>结果导出</h4><p>一次生成 Excel 汇总、每样品 CSV、PNG 图表与 JSON。界面顶部“导出结果”即可把当前参数下的结果写入项目的 <code>output/exports/…</code> 目录并下载。</p></div>
+        </div>
+        <div class="help-foot">提示：修改左侧参数后会自动重新分析（约 0.3–1 s）；勾选/取消样品只影响对比与分组统计，不影响单样品分析。所有曲线图统一提供底部 X 轴与右侧 Y 轴滑块，图内滚轮/拖拽可缩放平移；X、Y 滑块窗口相互独立。处理参数、坐标范围与图表显示开关会自动保存到本浏览器，刷新页面后恢复。</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/static/vendor/echarts.min.js"></script>
+<script src="/static/js/charts.js"></script>
+<script src="/static/js/app.js"></script>
+</body>
+</html>
